@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ledger</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <span>Ledger</span>
+      </div>
+      <div class="status-pill" id="syncStatus">
+        <span class="dot"></span>
+        <span>MCP Live</span>
+      </div>
+    </header>
+
+    <section class="bento-top">
+      <article class="card stat-card">
+        <div class="card-label" id="totalLabel">Total Spent</div>
+        <div class="hero-amount" id="totalAmount">₹0</div>
+        <div class="stat-sub" id="txCount">0 transactions</div>
+      </article>
+
+      <article class="card top-spend-card">
+        <div class="card-label">Spending Most On</div>
+        <div class="top-spend-row">
+          <div class="top-badge" id="topBadge">—</div>
+          <div class="top-info">
+            <div class="top-cat" id="topCategory">No data yet</div>
+            <div class="top-meta" id="topMeta">Add an expense or prompt Claude</div>
+          </div>
+        </div>
+        <div class="top-meter">
+          <div class="top-meter-fill" id="topMeterFill"></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="bento-charts">
+      <article class="card chart-card">
+        <div class="card-head">
+          <span class="card-label">By Category</span>
+          <span class="card-hint" id="catCount">0 active</span>
+        </div>
+        <div class="donut-layout">
+          <div class="donut-wrap">
+            <svg class="donut-svg" viewBox="0 0 120 120" id="donutSvg">
+              <circle class="donut-track" cx="60" cy="60" r="46"></circle>
+              <g id="donutSegments"></g>
+            </svg>
+            <div class="donut-center">
+              <span class="donut-pct" id="donutPct">0%</span>
+              <span class="donut-sub" id="donutSub">Top</span>
+            </div>
+          </div>
+          <div class="donut-legend" id="donutLegend"></div>
+        </div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="card-head">
+          <span class="card-label">Last 7 Days</span>
+          <span class="card-hint" id="weekTotal">₹0</span>
+        </div>
+        <div class="bars-grid" id="dailyChart"></div>
+      </article>
+    </section>
+
+    <section class="card composer">
+      <form id="expenseForm" autocomplete="off">
+        <input type="text" id="titleInput" placeholder="Expense title" required />
+        <input type="number" id="amountInput" placeholder="Amount" step="0.01" min="0.01" required />
+        <select id="categoryInput">
+          <option value="Food">Food</option>
+          <option value="Transport">Transport</option>
+          <option value="Bills">Bills</option>
+          <option value="Shopping">Shopping</option>
+          <option value="Health">Health</option>
+          <option value="Other">Other</option>
+        </select>
+        <button type="submit" class="btn-add">Add</button>
+      </form>
+    </section>
+
+    <nav class="filters" id="filterBar">
+      <button class="chip active" data-cat="All">All</button>
+      <button class="chip" data-cat="Food">Food</button>
+      <button class="chip" data-cat="Transport">Transport</button>
+      <button class="chip" data-cat="Bills">Bills</button>
+      <button class="chip" data-cat="Shopping">Shopping</button>
+      <button class="chip" data-cat="Health">Health</button>
+      <button class="chip" data-cat="Other">Other</button>
+    </nav>
+
+    <section class="list" id="expenseList"></section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

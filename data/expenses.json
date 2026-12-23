@@ -1,0 +1,42 @@
+[
+  {
+    "id": "91bc841e",
+    "title": "Wifi",
+    "amount": 580,
+    "category": "Bills",
+    "date": "2026-12-23",
+    "createdAt": 1798020960871
+  },
+  {
+    "id": "187c0975",
+    "title": "Momos",
+    "amount": 500,
+    "category": "Food",
+    "date": "2026-12-23",
+    "createdAt": 1798020933249
+  },
+  {
+    "id": "8abe04f9",
+    "title": "Transport",
+    "amount": 40,
+    "category": "Transport",
+    "date": "2026-12-23",
+    "createdAt": 1798020845397
+  },
+  {
+    "id": "9f99ff16",
+    "title": "Bills",
+    "amount": 280,
+    "category": "Bills",
+    "date": "2026-12-23",
+    "createdAt": 1798020844170
+  },
+  {
+    "id": "14db1d76",
+    "title": "Food",
+    "amount": 500,
+    "category": "Food",
+    "date": "2026-12-23",
+    "createdAt": 1798020673781
+  }
+]
