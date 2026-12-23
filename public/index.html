@@ -1,32 +1,53 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ledger</title>
+  <title>Minimal Expense Tracker</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231F1F1F'/%3E%3Crect x='9' y='9' width='14' height='14' rx='3.5' fill='none' stroke='%23f3f3f4' stroke-width='2.5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="shell">
-    <header class="topbar">
+    <header class="topbar reveal" style="--delay: 0ms;">
       <div class="brand">
-        <span class="brand-mark"></span>
-        <span>Ledger</span>
+        <span>Minimal Expense Tracker</span>
       </div>
-      <div class="status-pill" id="syncStatus">
-        <span class="dot"></span>
-        <span>MCP Live</span>
+
+      <div class="topbar-actions">
+        <button
+          type="button"
+          class="theme-toggle"
+          id="themeToggle"
+          aria-label="Switch theme"
+          title="Switch theme"
+        >
+          <!-- Sun icon (shown in dark mode) -->
+          <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <!-- Moon icon (shown in light mode) -->
+          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <div class="status-pill" id="syncStatus" role="status" aria-live="polite">
+          <span class="dot"></span>
+          <span>MCP Live</span>
+        </div>
       </div>
     </header>
 
     <section class="bento-top">
-      <article class="card stat-card">
+      <article class="card stat-card reveal" style="--delay: 60ms;">
         <div class="card-label" id="totalLabel">Total Spent</div>
         <div class="hero-amount" id="totalAmount">₹0</div>
         <div class="stat-sub" id="txCount">0 transactions</div>
       </article>
 
-      <article class="card top-spend-card">
+      <article class="card top-spend-card reveal" style="--delay: 110ms;">
         <div class="card-label">Spending Most On</div>
         <div class="top-spend-row">
           <div class="top-badge" id="topBadge">—</div>
@@ -42,7 +63,7 @@
     </section>
 
     <section class="bento-charts">
-      <article class="card chart-card">
+      <article class="card chart-card reveal" style="--delay: 160ms;">
         <div class="card-head">
           <span class="card-label">By Category</span>
           <span class="card-hint" id="catCount">0 active</span>
@@ -62,7 +83,7 @@
         </div>
       </article>
 
-      <article class="card chart-card">
+      <article class="card chart-card reveal" style="--delay: 210ms;">
         <div class="card-head">
           <span class="card-label">Last 7 Days</span>
           <span class="card-hint" id="weekTotal">₹0</span>
@@ -71,23 +92,64 @@
       </article>
     </section>
 
-    <section class="card composer">
+    <section class="card composer reveal" style="--delay: 260ms;">
       <form id="expenseForm" autocomplete="off">
         <input type="text" id="titleInput" placeholder="Expense title" required />
-        <input type="number" id="amountInput" placeholder="Amount" step="0.01" min="0.01" required />
-        <select id="categoryInput">
-          <option value="Food">Food</option>
-          <option value="Transport">Transport</option>
-          <option value="Bills">Bills</option>
-          <option value="Shopping">Shopping</option>
-          <option value="Health">Health</option>
-          <option value="Other">Other</option>
-        </select>
-        <button type="submit" class="btn-add">Add</button>
+        <input type="number" id="amountInput" placeholder="Amount" step="0.01" min="0.01" inputmode="decimal" required />
+
+        <!-- Custom Animated Category Dropdown -->
+        <div class="custom-select" id="categorySelect">
+          <input type="hidden" id="categoryInput" value="Food" />
+          <button
+            type="button"
+            class="select-trigger"
+            id="selectTrigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-controls="selectMenu"
+          >
+            <span class="select-trigger-left">
+              <span class="select-dot" id="selectDot" style="background: #3b82f6;"></span>
+              <span id="selectLabel">Food</span>
+            </span>
+            <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <ul class="select-menu" id="selectMenu" role="listbox" aria-label="Category">
+            <li class="select-option active" role="option" data-value="Food" aria-selected="true">
+              <span class="option-left"><span class="select-dot" style="background:#3b82f6;"></span>Food</span>
+              <svg class="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </li>
+            <li class="select-option" role="option" data-value="Transport" aria-selected="false">
+              <span class="option-left"><span class="select-dot" style="background:#10b981;"></span>Transport</span>
+              <svg class="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </li>
+            <li class="select-option" role="option" data-value="Bills" aria-selected="false">
+              <span class="option-left"><span class="select-dot" style="background:#f59e0b;"></span>Bills</span>
+              <svg class="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </li>
+            <li class="select-option" role="option" data-value="Shopping" aria-selected="false">
+              <span class="option-left"><span class="select-dot" style="background:#8b5cf6;"></span>Shopping</span>
+              <svg class="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </li>
+            <li class="select-option" role="option" data-value="Health" aria-selected="false">
+              <span class="option-left"><span class="select-dot" style="background:#f43f5e;"></span>Health</span>
+              <svg class="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </li>
+            <li class="select-option" role="option" data-value="Other" aria-selected="false">
+              <span class="option-left"><span class="select-dot" style="background:#64748b;"></span>Other</span>
+              <svg class="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </li>
+          </ul>
+        </div>
+
+        <button type="submit" class="btn-add" id="addBtn">Add</button>
       </form>
     </section>
 
-    <nav class="filters" id="filterBar">
+    <nav class="filters reveal" id="filterBar" style="--delay: 300ms;" aria-label="Filter expenses by category">
       <button class="chip active" data-cat="All">All</button>
       <button class="chip" data-cat="Food">Food</button>
       <button class="chip" data-cat="Transport">Transport</button>
@@ -97,7 +159,7 @@
       <button class="chip" data-cat="Other">Other</button>
     </nav>
 
-    <section class="list" id="expenseList"></section>
+    <section class="list reveal" id="expenseList" style="--delay: 340ms;"></section>
   </main>
 
   <script src="app.js"></script>
