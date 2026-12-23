@@ -1,5 +1,5 @@
 const API_URL = "/api/expenses";
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_MS = 10000;
 
 const CATEGORY_COLORS = {
   Food: "#f97316",
