@@ -8,7 +8,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const TMP_FILE = "/tmp/expenses.json";
+const DATA_FILE = path.join(__dirname, "..", "data", "expenses.json");
 const CATEGORIES = ["Food", "Transport", "Bills", "Shopping", "Health", "Other"];
 const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
@@ -26,17 +26,33 @@ app.use((req, res, next) => {
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "..", "public")));
+app.use((req, res, next) => {
+  if (
+    process.env.VERCEL &&
+    (!REDIS_URL || !REDIS_TOKEN) &&
+    (req.path.startsWith("/api/") || req.path === "/mcp")
+  ) {
+    return res.status(503).json({
+      error: "Persistent storage is not configured. Connect the Upstash Redis integration so KV_REST_API_URL and KV_REST_API_TOKEN are set."
+    });
+  }
+  next();
+});
 
 async function readExpenses() {
   if (REDIS_URL && REDIS_TOKEN) {
     const res = await fetch(`${REDIS_URL}/get/${REDIS_KEY}`, {
       headers: { Authorization: `Bearer ${REDIS_TOKEN}` }
     });
+    if (!res.ok) throw new Error(`Persistent storage read failed (HTTP ${res.status}).`);
     const data = await res.json();
     return data.result ? JSON.parse(data.result) : [];
   }
+  if (process.env.VERCEL) {
+    throw new Error("Persistent storage is not configured. Connect the Upstash Redis integration so KV_REST_API_URL and KV_REST_API_TOKEN are set.");
+  }
   try {
-    const raw = await fs.readFile(TMP_FILE, "utf-8");
+    const raw = await fs.readFile(DATA_FILE, "utf-8");
     return JSON.parse(raw);
   } catch {
     return [];
@@ -46,7 +62,7 @@ async function readExpenses() {
 async function writeExpenses(expenses) {
   const serialized = JSON.stringify(expenses);
   if (REDIS_URL && REDIS_TOKEN) {
-    await fetch(`${REDIS_URL}/set/${REDIS_KEY}`, {
+    const res = await fetch(`${REDIS_URL}/set/${REDIS_KEY}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${REDIS_TOKEN}`,
@@ -54,9 +70,14 @@ async function writeExpenses(expenses) {
       },
       body: serialized
     });
+    if (!res.ok) throw new Error(`Persistent storage write failed (HTTP ${res.status}).`);
     return;
   }
-  await fs.writeFile(TMP_FILE, serialized, "utf-8");
+  if (process.env.VERCEL) {
+    throw new Error("Persistent storage is not configured. Connect the Upstash Redis integration so KV_REST_API_URL and KV_REST_API_TOKEN are set.");
+  }
+  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
+  await fs.writeFile(DATA_FILE, serialized, "utf-8");
 }
 
 function createMcpServer() {
