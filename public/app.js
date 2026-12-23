@@ -1,284 +1,331 @@
-import express from "express";
-import fs from "fs/promises";
-import path from "path";
-import crypto from "crypto";
-import { fileURLToPath } from "url";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { z } from "zod";
+const API_URL = "/api/expenses";
+const POLL_INTERVAL_MS = 3000;
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "data");
-const DATA_FILE = path.join(DATA_DIR, "expenses.json");
-const PORT = process.env.PORT || 3000;
-const CATEGORIES = ["Food", "Transport", "Bills", "Shopping", "Health", "Other"];
+const CATEGORY_COLORS = {
+  Food: "#f97316",
+  Transport: "#3b82f6",
+  Bills: "#eab308",
+  Shopping: "#a855f7",
+  Health: "#22c55e",
+  Other: "#64748b"
+};
 
-const app = express();
-app.use(express.json());
-app.use(express.static(path.join(__dirname, "public")));
+let allExpenses = [];
+let activeCategory = "All";
+let lastSnapshot = "";
+let pollTimer = null;
 
-const clients = new Set();
+const syncStatusEl = document.getElementById("syncStatus");
+const totalLabelEl = document.getElementById("totalLabel");
+const totalAmountEl = document.getElementById("totalAmount");
+const txCountEl = document.getElementById("txCount");
+const topBadgeEl = document.getElementById("topBadge");
+const topCategoryEl = document.getElementById("topCategory");
+const topMetaEl = document.getElementById("topMeta");
+const topMeterFillEl = document.getElementById("topMeterFill");
+const catCountEl = document.getElementById("catCount");
+const donutSegmentsEl = document.getElementById("donutSegments");
+const donutPctEl = document.getElementById("donutPct");
+const donutSubEl = document.getElementById("donutSub");
+const donutLegendEl = document.getElementById("donutLegend");
+const weekTotalEl = document.getElementById("weekTotal");
+const dailyChartEl = document.getElementById("dailyChart");
+const expenseFormEl = document.getElementById("expenseForm");
+const titleInputEl = document.getElementById("titleInput");
+const amountInputEl = document.getElementById("amountInput");
+const categoryInputEl = document.getElementById("categoryInput");
+const filterBarEl = document.getElementById("filterBar");
+const expenseListEl = document.getElementById("expenseList");
 
-async function ensureStore() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  try {
-    await fs.access(DATA_FILE);
-  } catch {
-    await fs.writeFile(DATA_FILE, "[]", "utf-8");
+function formatCurrency(value) {
+  const num = Number(value) || 0;
+  return `₹${num.toLocaleString("en-IN", {
+    minimumFractionDigits: num % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+function setSyncState(isOnline, label) {
+  const textNode = syncStatusEl.querySelector("span:last-child");
+  const dotNode = syncStatusEl.querySelector(".dot");
+  if (textNode) textNode.textContent = label;
+  if (dotNode) dotNode.style.opacity = isOnline ? "1" : "0.4";
+}
+
+function getFilteredExpenses() {
+  if (activeCategory === "All") return allExpenses;
+  return allExpenses.filter((item) => item.category === activeCategory);
+}
+
+function renderSummary(expenses) {
+  const total = expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  totalLabelEl.textContent = activeCategory === "All" ? "Total Spent" : `${activeCategory} Spent`;
+  totalAmountEl.textContent = formatCurrency(total);
+  txCountEl.textContent = `${expenses.length} ${expenses.length === 1 ? "transaction" : "transactions"}`;
+}
+
+function renderTopCategory(expenses) {
+  if (!expenses.length) {
+    topBadgeEl.textContent = "—";
+    topCategoryEl.textContent = "No data yet";
+    topMetaEl.textContent = "Add an expense or prompt Claude";
+    topMeterFillEl.style.width = "0%";
+    return;
   }
-}
 
-async function readExpenses() {
-  await ensureStore();
-  const raw = await fs.readFile(DATA_FILE, "utf-8");
-  return JSON.parse(raw);
-}
+  const totalsByCat = {};
+  let grandTotal = 0;
 
-async function writeExpenses(expenses) {
-  await ensureStore();
-  await fs.writeFile(DATA_FILE, JSON.stringify(expenses, null, 2), "utf-8");
-  broadcast({ type: "sync", expenses });
-}
-
-function broadcast(payload) {
-  const data = `data: ${JSON.stringify(payload)}\n\n`;
-  for (const res of clients) {
-    res.write(data);
+  for (const item of expenses) {
+    const amt = Number(item.amount || 0);
+    totalsByCat[item.category] = (totalsByCat[item.category] || 0) + amt;
+    grandTotal += amt;
   }
+
+  const sorted = Object.entries(totalsByCat).sort((a, b) => b[1] - a[1]);
+  const [topCat, topVal] = sorted[0];
+  const pct = grandTotal > 0 ? Math.round((topVal / grandTotal) * 100) : 0;
+
+  topBadgeEl.textContent = topCat.slice(0, 2).toUpperCase();
+  topCategoryEl.textContent = topCat;
+  topMetaEl.textContent = `${formatCurrency(topVal)} · ${pct}% of total`;
+  topMeterFillEl.style.width = `${pct}%`;
+  topMeterFillEl.style.background = CATEGORY_COLORS[topCat] || "#64748b";
 }
 
-function createMcpServer() {
-  const server = new McpServer({
-    name: "expense-tracker",
-    version: "1.0.0"
-  });
+function renderDonutChart(expenses) {
+  const totalsByCat = {};
+  let grandTotal = 0;
 
-  server.tool(
-    "list_expenses",
-    "Fetch all expenses, optionally filtered by category or search text",
-    {
-      category: z.enum(CATEGORIES).optional(),
-      search: z.string().optional()
-    },
-    async ({ category, search }) => {
-      let expenses = await readExpenses();
-      if (category) {
-        expenses = expenses.filter((e) => e.category.toLowerCase() === category.toLowerCase());
-      }
-      if (search) {
-        const q = search.toLowerCase();
-        expenses = expenses.filter(
-          (e) => e.title.toLowerCase().includes(q) || e.category.toLowerCase().includes(q)
-        );
-      }
-      return { content: [{ type: "text", text: JSON.stringify(expenses, null, 2) }] };
-    }
-  );
+  for (const item of expenses) {
+    const amt = Number(item.amount || 0);
+    totalsByCat[item.category] = (totalsByCat[item.category] || 0) + amt;
+    grandTotal += amt;
+  }
 
-  server.tool(
-    "add_expense",
-    "Add a new expense to the tracker and update the live UI",
-    {
-      title: z.string().min(1),
-      amount: z.number().positive(),
-      category: z.enum(CATEGORIES).default("Other"),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
-    },
-    async ({ title, amount, category, date }) => {
-      const expenses = await readExpenses();
-      const item = {
-        id: crypto.randomUUID().slice(0, 8),
-        title: String(title).trim(),
-        amount: Number(amount.toFixed(2)),
-        category,
-        date: date || new Date().toISOString().split("T")[0],
-        createdAt: Date.now()
-      };
-      expenses.unshift(item);
-      await writeExpenses(expenses);
-      return { content: [{ type: "text", text: `Added expense: ${JSON.stringify(item)}` }] };
-    }
-  );
+  const entries = Object.entries(totalsByCat).sort((a, b) => b[1] - a[1]);
+  catCountEl.textContent = `${entries.length} active`;
+  donutSegmentsEl.innerHTML = "";
+  donutLegendEl.innerHTML = "";
 
-  server.tool(
-    "update_expense",
-    "Update an existing expense by its ID",
-    {
-      id: z.string().min(1),
-      title: z.string().min(1).optional(),
-      amount: z.number().positive().optional(),
-      category: z.enum(CATEGORIES).optional(),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
-    },
-    async ({ id, title, amount, category, date }) => {
-      const expenses = await readExpenses();
-      const idx = expenses.findIndex((e) => e.id === id);
-      if (idx === -1) {
-        return { content: [{ type: "text", text: `Expense ${id} not found` }], isError: true };
-      }
-      if (title !== undefined) expenses[idx].title = String(title).trim();
-      if (amount !== undefined) expenses[idx].amount = Number(amount.toFixed(2));
-      if (category !== undefined) expenses[idx].category = category;
-      if (date !== undefined) expenses[idx].date = date;
-      await writeExpenses(expenses);
-      return { content: [{ type: "text", text: `Updated expense: ${JSON.stringify(expenses[idx])}` }] };
-    }
-  );
+  if (!entries.length || grandTotal <= 0) {
+    donutPctEl.textContent = "0%";
+    donutSubEl.textContent = "Top";
+    return;
+  }
 
-  server.tool(
-    "delete_expense",
-    "Delete an expense by its ID",
-    { id: z.string().min(1) },
-    async ({ id }) => {
-      const expenses = await readExpenses();
-      const filtered = expenses.filter((e) => e.id !== id);
-      if (filtered.length === expenses.length) {
-        return { content: [{ type: "text", text: `Expense ${id} not found` }], isError: true };
-      }
-      await writeExpenses(filtered);
-      return { content: [{ type: "text", text: `Deleted expense ${id}` }] };
-    }
-  );
+  const radius = 46;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
 
-  server.tool(
-    "clear_all_expenses",
-    "Delete all expenses from the tracker",
-    {},
-    async () => {
-      await writeExpenses([]);
-      return { content: [{ type: "text", text: "Cleared all expenses." }] };
-    }
-  );
+  for (const [cat, val] of entries) {
+    const fraction = val / grandTotal;
+    const dash = fraction * circumference;
+    const color = CATEGORY_COLORS[cat] || "#64748b";
 
-  server.tool(
-    "get_spending_summary",
-    "Calculate total spending and breakdown by category",
-    {},
-    async () => {
-      const expenses = await readExpenses();
-      const total = expenses.reduce((sum, e) => sum + e.amount, 0);
-      const byCategory = {};
-      for (const e of expenses) {
-        byCategory[e.category] = Number(((byCategory[e.category] || 0) + e.amount).toFixed(2));
-      }
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({ count: expenses.length, total: Number(total.toFixed(2)), byCategory }, null, 2)
-          }
-        ]
-      };
-    }
-  );
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", "60");
+    circle.setAttribute("cy", "60");
+    circle.setAttribute("r", String(radius));
+    circle.setAttribute("fill", "none");
+    circle.setAttribute("stroke", color);
+    circle.setAttribute("stroke-width", "12");
+    circle.setAttribute("stroke-dasharray", `${dash} ${circumference - dash}`);
+    circle.setAttribute("stroke-dashoffset", String(-offset));
+    circle.setAttribute("transform", "rotate(-90 60 60)");
+    donutSegmentsEl.appendChild(circle);
 
-  return server;
+    offset += dash;
+
+    const row = document.createElement("div");
+    row.className = "legend-item";
+    row.style.display = "flex";
+    row.style.justifyContent = "space-between";
+    row.style.alignItems = "center";
+    row.style.gap = "8px";
+    row.innerHTML = `<span style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:${color};display:inline-block;"></span>${escapeHtml(cat)}</span><span>${Math.round(fraction * 100)}%</span>`;
+    donutLegendEl.appendChild(row);
+  }
+
+  const [topCat, topVal] = entries[0];
+  donutPctEl.textContent = `${Math.round((topVal / grandTotal) * 100)}%`;
+  donutSubEl.textContent = topCat;
 }
 
-app.post("/mcp", async (req, res) => {
-  const server = createMcpServer();
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined
+function renderDailyChart(expenses) {
+  const days = [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString("en-IN", { weekday: "short" });
+    days.push({ key, label, total: 0 });
+  }
+
+  const dayMap = new Map(days.map((d) => [d.key, d]));
+  let weekSum = 0;
+
+  for (const item of expenses) {
+    const dateKey = String(item.date || "").slice(0, 10);
+    if (dayMap.has(dateKey)) {
+      const amt = Number(item.amount || 0);
+      dayMap.get(dateKey).total += amt;
+      weekSum += amt;
+    }
+  }
+
+  weekTotalEl.textContent = formatCurrency(weekSum);
+  const maxVal = Math.max(...days.map((d) => d.total), 1);
+
+  dailyChartEl.innerHTML = days
+    .map((d) => {
+      const heightPct = d.total > 0 ? Math.max((d.total / maxVal) * 100, 8) : 4;
+      return `
+        <div class="bar-col" title="${d.key}: ${formatCurrency(d.total)}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px;">
+          <div style="width:100%;max-width:24px;height:${heightPct}%;border-radius:6px;background:${d.total > 0 ? "currentColor" : "rgba(128,128,128,0.2)"};transition:height 0.25s ease;"></div>
+          <span style="font-size:11px;opacity:0.7;">${d.label}</span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderList(expenses) {
+  if (!expenses.length) {
+    expenseListEl.innerHTML = `<div class="card" style="text-align:center;opacity:0.65;">No expenses found</div>`;
+    return;
+  }
+
+  const sorted = [...expenses].sort((a, b) => {
+    const dateDiff = String(b.date || "").localeCompare(String(a.date || ""));
+    if (dateDiff !== 0) return dateDiff;
+    return Number(b.createdAt || 0) - Number(a.createdAt || 0);
   });
-  res.on("close", () => {
-    transport.close();
-    server.close();
-  });
+
+  expenseListEl.innerHTML = sorted
+    .map((item) => {
+      const color = CATEGORY_COLORS[item.category] || "#64748b";
+      return `
+        <article class="card expense-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+            <span style="width:10px;height:10px;border-radius:50%;background:${color};flex-shrink:0;"></span>
+            <div style="min-width:0;">
+              <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.title)}</div>
+              <div style="font-size:12px;opacity:0.65;">${escapeHtml(item.category)} · ${escapeHtml(item.date || "")}</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-shrink:0;">
+            <span style="font-weight:600;">${formatCurrency(item.amount)}</span>
+            <button type="button" data-delete-id="${escapeHtml(item.id)}" style="background:transparent;border:none;color:inherit;opacity:0.55;cursor:pointer;font-size:16px;padding:4px;" aria-label="Delete">×</button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderAll() {
+  const filtered = getFilteredExpenses();
+  renderSummary(filtered);
+  renderTopCategory(allExpenses);
+  renderDonutChart(allExpenses);
+  renderDailyChart(allExpenses);
+  renderList(filtered);
+}
+
+async function fetchExpenses(force = false) {
   try {
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
+    const res = await fetch(API_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : [];
+    const snapshot = JSON.stringify(list);
+
+    if (force || snapshot !== lastSnapshot) {
+      allExpenses = list;
+      lastSnapshot = snapshot;
+      renderAll();
+    }
+
+    setSyncState(true, "MCP Live");
   } catch (err) {
-    if (!res.headersSent) {
-      res.status(500).json({ error: err.message });
-    }
+    setSyncState(false, "Syncing...");
+    console.error("Sync failed:", err);
+  }
+}
+
+expenseFormEl.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = titleInputEl.value.trim();
+  const amount = Number(amountInputEl.value);
+  const category = categoryInputEl.value;
+
+  if (!title || !Number.isFinite(amount) || amount <= 0) return;
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, amount, category })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    expenseFormEl.reset();
+    await fetchExpenses(true);
+  } catch (err) {
+    console.error("Add failed:", err);
   }
 });
 
-app.get("/mcp", (_req, res) => {
-  res.status(405).json({ error: "Method not allowed" });
-});
-
-app.delete("/mcp", (_req, res) => {
-  res.status(405).json({ error: "Method not allowed" });
-});
-
-app.get("/api/events", (req, res) => {
-  res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("Connection", "keep-alive");
-  res.flushHeaders();
-  res.write(`data: ${JSON.stringify({ type: "connected" })}\n\n`);
-  clients.add(res);
-  req.on("close", () => clients.delete(res));
-});
-
-app.get("/api/expenses", async (req, res) => {
-  let expenses = await readExpenses();
-  const { category, search } = req.query;
-  if (category && category !== "All") {
-    expenses = expenses.filter((e) => e.category.toLowerCase() === category.toLowerCase());
-  }
-  if (search) {
-    const q = search.toLowerCase();
-    expenses = expenses.filter(
-      (e) => e.title.toLowerCase().includes(q) || e.category.toLowerCase().includes(q)
-    );
-  }
-  res.json(expenses);
-});
-
-app.post("/api/expenses", async (req, res) => {
-  const { title, amount, category = "Other", date } = req.body;
-  if (!title || typeof amount !== "number" || Number.isNaN(amount) || amount <= 0) {
-    return res.status(400).json({ error: "Valid title and positive numeric amount are required" });
-  }
-  const expenses = await readExpenses();
-  const item = {
-    id: crypto.randomUUID().slice(0, 8),
-    title: String(title).trim(),
-    amount: Number(amount.toFixed(2)),
-    category,
-    date: date || new Date().toISOString().split("T")[0],
-    createdAt: Date.now()
-  };
-  expenses.unshift(item);
-  await writeExpenses(expenses);
-  res.status(201).json(item);
-});
-
-app.patch("/api/expenses/:id", async (req, res) => {
-  const expenses = await readExpenses();
-  const idx = expenses.findIndex((e) => e.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: "Expense not found" });
-  const { title, amount, category, date } = req.body;
-  if (title !== undefined) expenses[idx].title = String(title).trim();
-  if (amount !== undefined && typeof amount === "number" && amount > 0) {
-    expenses[idx].amount = Number(amount.toFixed(2));
-  }
-  if (category !== undefined) expenses[idx].category = category;
-  if (date !== undefined) expenses[idx].date = date;
-  await writeExpenses(expenses);
-  res.json(expenses[idx]);
-});
-
-app.delete("/api/expenses/:id", async (req, res) => {
-  const expenses = await readExpenses();
-  const filtered = expenses.filter((e) => e.id !== req.params.id);
-  if (filtered.length === expenses.length) {
-    return res.status(404).json({ error: "Expense not found" });
-  }
-  await writeExpenses(filtered);
-  res.json({ deleted: req.params.id });
-});
-
-app.delete("/api/expenses", async (_req, res) => {
-  await writeExpenses([]);
-  res.json({ cleared: true });
-});
-
-ensureStore().then(() => {
-  app.listen(PORT, () => {
-    console.log(`Expense tracker running at http://localhost:${PORT}`);
-    console.log(`Remote MCP endpoint ready at http://localhost:${PORT}/mcp`);
+filterBarEl.addEventListener("click", (e) => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  activeCategory = chip.dataset.cat || "All";
+  filterBarEl.querySelectorAll(".chip").forEach((el) => {
+    el.classList.toggle("active", el === chip);
   });
+  renderAll();
 });
+
+expenseListEl.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-delete-id]");
+  if (!btn) return;
+  const id = btn.dataset.deleteId;
+  if (!id) return;
+
+  try {
+    const res = await fetch(`${API_URL}/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await fetchExpenses(true);
+  } catch (err) {
+    console.error("Delete failed:", err);
+  }
+});
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === "visible") {
+      fetchExpenses();
+    }
+  }, POLL_INTERVAL_MS);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    fetchExpenses();
+  }
+});
+
+fetchExpenses(true);
+startPolling();
