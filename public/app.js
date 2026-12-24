@@ -56,7 +56,7 @@ function showToast(message) {
   }, 3000);
 }
 
-/* Local Date Helpers (fixes timezone mismatch on 7-day bar chart) */
+/* Local Date Helpers */
 function toLocalDateKey(dateObj) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, "0");
@@ -102,7 +102,7 @@ function applyTheme(theme) {
   }
 })();
 
-function buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile) {
+function buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile, distortionScale = 1) {
   const POINTS = isMobile ? 28 : 44;
   const STEPS = isMobile ? 12 : 16;
   const keyframes = [];
@@ -111,7 +111,7 @@ function buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile) {
     const t = s / STEPS;
     const baseR = t * maxRadius * 1.32;
     const phase = t * Math.PI * 1.6;
-    const wobble = s === 0 ? 0 : 1 - t * 0.35;
+    const wobble = s === 0 ? 0 : (1 - t * 0.35) * distortionScale;
     const coords = [];
 
     for (let i = 0; i < POINTS; i++) {
@@ -174,7 +174,14 @@ themeToggleEl.addEventListener("click", async () => {
   try {
     await transition.ready;
 
-    const frames = buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile);
+    const distortionScale = isReversing ? 0.35 : 1;
+    const frames = buildDistortedCircleKeyframes(
+      cx,
+      cy,
+      maxRadius,
+      isMobile,
+      distortionScale
+    );
     const clipPathFrames = isReversing ? frames.reverse() : frames;
     const targetPseudo = isReversing
       ? "::view-transition-old(root)"
@@ -185,6 +192,7 @@ themeToggleEl.addEventListener("click", async () => {
       {
         duration: 1500,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
         pseudoElement: targetPseudo
       }
     );
