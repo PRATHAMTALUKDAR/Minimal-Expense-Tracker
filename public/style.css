@@ -89,6 +89,14 @@ body {
   z-index: 9999;
 }
 
+/* Going dark: keep the old light layer on top so it can shrink away */
+html.vt-to-dark::view-transition-old(root) {
+  z-index: 9999;
+}
+html.vt-to-dark::view-transition-new(root) {
+  z-index: 1;
+}
+
 html.vt-active,
 html.vt-active *,
 html.vt-active *::before,

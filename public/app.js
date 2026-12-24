@@ -153,21 +153,29 @@ themeToggleEl.addEventListener("click", async () => {
     Math.max(cx, window.innerWidth - cx),
     Math.max(cy, window.innerHeight - cy)
   );
+  const goingDark = nextTheme === "dark";
   root.classList.add("vt-active");
+  root.classList.toggle("vt-to-dark", goingDark);
   let anim = null;
 
   try {
     const transition = document.startViewTransition(() => setTheme(nextTheme));
     await transition.ready;
 
-    // Same motion in both directions: the new theme grows out of the button
+    // Dark -> light grows from the button; light -> dark plays it backwards,
+    // so the light layer shrinks and ends exactly on the button
+    const frames = buildBlobFrames(cx, cy, maxR);
+    if (goingDark) frames.reverse();
+
     anim = root.animate(
-      { clipPath: buildBlobFrames(cx, cy, maxR) },
+      { clipPath: frames },
       {
         duration: 900,
         easing: "linear", // easing is built into the frames
         fill: "both",
-        pseudoElement: "::view-transition-new(root)"
+        pseudoElement: goingDark
+          ? "::view-transition-old(root)"
+          : "::view-transition-new(root)"
       }
     );
     await transition.finished;
@@ -175,7 +183,7 @@ themeToggleEl.addEventListener("click", async () => {
     setTheme(nextTheme);
   } finally {
     anim?.cancel();
-    root.classList.remove("vt-active");
+    root.classList.remove("vt-active", "vt-to-dark");
     themeBusy = false;
   }
 });
