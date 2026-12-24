@@ -71,6 +71,24 @@ body {
   transition: background 0.3s var(--ease), color 0.3s var(--ease);
 }
 
+/* Instant DOM theme swap hidden behind the pixel-sand wave */
+html.theme-instant,
+html.theme-instant *,
+html.theme-instant *::before,
+html.theme-instant *::after {
+  transition: none !important;
+}
+
+.sand-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 9999;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
 .shell {
   max-width: 760px;
   margin: 0 auto;
@@ -880,38 +898,6 @@ input.input-error {
   opacity: 1;
   visibility: visible;
   transform: translate(-50%, 0) scale(1);
-}
-
-/* Rebuilt View Transition: Curved Diagonal Curtain */
-::view-transition-group(root) {
-  animation-duration: 0s;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-html.vt-to-light::view-transition-old(root) {
-  z-index: 1;
-}
-html.vt-to-light::view-transition-new(root) {
-  z-index: 9999;
-}
-
-html.vt-to-dark::view-transition-old(root) {
-  z-index: 9999;
-}
-html.vt-to-dark::view-transition-new(root) {
-  z-index: 1;
-}
-
-html.vt-active,
-html.vt-active *,
-html.vt-active *::before,
-html.vt-active *::after {
-  transition: none !important;
 }
 
 @keyframes fadeUp {

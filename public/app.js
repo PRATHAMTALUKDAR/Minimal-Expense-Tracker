@@ -85,7 +85,7 @@ function getExpenseDateKey(item) {
 }
 
 /* =========================================================
-   Rebuilt Theme Changer: Curved Diagonal Curtain Sweep
+   Pixel-Sand Theme Transition (From & To the Theme Button)
    ========================================================= */
 function setTheme(theme) {
   const next = theme === "light" ? "light" : "dark";
@@ -103,38 +103,127 @@ function setTheme(theme) {
   }
 })();
 
-function createCurtainFrames(vw, vh, reverse = false) {
-  const STEPS = 14;
-  const ARC_POINTS = 10;
-  const frames = [];
+function runPixelSandTransition(nextTheme, cx, cy) {
+  return new Promise((resolve) => {
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const isMobile = vw <= 680;
+    const cell = isMobile ? 7 : 5;
+    const cols = Math.ceil(vw / cell);
+    const rows = Math.ceil(vh / cell);
 
-  for (let s = 0; s <= STEPS; s++) {
-    const progress = s / STEPS;
-    // Sweep diagonal parameter from -0.25 (off top-right) to 2.35 (past bottom-left)
-    const d = -0.25 + progress * 2.6;
-    const bulge = Math.sin(progress * Math.PI) * 0.14;
+    const canvas = document.createElement("canvas");
+    canvas.className = "sand-canvas";
+    canvas.width = vw;
+    canvas.height = vh;
+    const ctx = canvas.getContext("2d", { alpha: true });
+    document.body.appendChild(canvas);
 
-    // Leading diagonal line spans from top/right edge to bottom/left edge
-    const startX = vw * (1 - d * 0.55);
-    const startY = -vh * 0.15;
-    const endX = vw * (1.25 - d * 1.15);
-    const endY = vh * 1.15;
+    const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
+    const goingLight = nextTheme === "light";
 
-    const pts = [`${(vw + 40).toFixed(1)}px ${(-40).toFixed(1)}px`];
+    // Palette of pixel-sand grains matching the destination & origin tones
+    const palette = goingLight
+      ? ["#f6f6f7", "#ffffff", "#eceef1", "#e2e5ea", "#d5d9e0"]
+      : ["#1F1F1F", "#262626", "#2c2c2c", "#343434", "#181818"];
 
-    for (let i = 0; i <= ARC_POINTS; i++) {
-      const u = i / ARC_POINTS;
-      const curveOffset = Math.sin(u * Math.PI) * bulge * vw;
-      const x = startX + (endX - startX) * u - curveOffset;
-      const y = startY + (endY - startY) * u;
-      pts.push(`${x.toFixed(1)}px ${y.toFixed(1)}px`);
+    // Precompute distance & deterministic grain jitter for every pixel cell
+    const totalCells = cols * rows;
+    const cellDist = new Float32Array(totalCells);
+    const cellJitter = new Float32Array(totalCells);
+    const cellColor = new Uint8Array(totalCells);
+    const scatterRange = isMobile ? 110 : 145;
+
+    for (let r = 0; r < rows; r++) {
+      const py = r * cell + cell * 0.5;
+      const dy = py - cy;
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        const px = c * cell + cell * 0.5;
+        const dx = px - cx;
+        cellDist[idx] = Math.hypot(dx, dy);
+
+        // Fast deterministic hash for organic sand-grain distribution
+        const h = Math.sin(c * 127.1 + r * 311.7) * 43758.5453123;
+        const rand = h - Math.floor(h);
+        cellJitter[idx] = (rand - 0.5) * 2 * scatterRange;
+        cellColor[idx] = Math.floor(rand * palette.length) % palette.length;
+      }
     }
 
-    pts.push(`${(vw + 40).toFixed(1)}px ${(vh + 40).toFixed(1)}px`);
-    frames.push(`polygon(${pts.join(", ")})`);
-  }
+    const duration = 1150;
+    const waveWidth = maxR * 0.42 + scatterRange;
+    const totalTravel = maxR + waveWidth + scatterRange * 2;
+    const startTime = performance.now();
+    let themeSwapped = false;
 
-  return reverse ? frames.reverse() : frames;
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function frame(now) {
+      const elapsed = now - startTime;
+      const rawT = Math.min(elapsed / duration, 1);
+      const t = easeInOutCubic(rawT);
+
+      // Flip the underlying DOM theme right when the sand wave blankets the viewport
+      if (!themeSwapped && rawT >= 0.48) {
+        themeSwapped = true;
+        document.documentElement.classList.add("theme-instant");
+        setTheme(nextTheme);
+        requestAnimationFrame(() => {
+          document.documentElement.classList.remove("theme-instant");
+        });
+      }
+
+      ctx.clearRect(0, 0, vw, vh);
+
+      // Going Light: wave expands FROM button (0 -> maxR)
+      // Going Dark: wave retracts TO button (maxR -> 0)
+      let frontR, backR;
+      if (goingLight) {
+        frontR = t * totalTravel - scatterRange;
+        backR = frontR - waveWidth;
+      } else {
+        const invT = 1 - t;
+        frontR = invT * totalTravel - scatterRange;
+        backR = frontR - waveWidth;
+      }
+
+      const minBound = Math.max(0, backR - scatterRange);
+      const maxBound = frontR + scatterRange;
+
+      // Batch draw by color for maximum mobile frame rate
+      for (let colorIdx = 0; colorIdx < palette.length; colorIdx++) {
+        ctx.fillStyle = palette[colorIdx];
+        for (let r = 0; r < rows; r++) {
+          const rowOffset = r * cols;
+          const py = r * cell;
+          for (let c = 0; c < cols; c++) {
+            const idx = rowOffset + c;
+            if (cellColor[idx] !== colorIdx) continue;
+
+            const d = cellDist[idx];
+            if (d < minBound || d > maxBound) continue;
+
+            const effectiveD = d + cellJitter[idx];
+            if (effectiveD >= backR && effectiveD <= frontR) {
+              ctx.fillRect(c * cell, py, cell, cell);
+            }
+          }
+        }
+      }
+
+      if (rawT < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        canvas.remove();
+        resolve();
+      }
+    }
+
+    requestAnimationFrame(frame);
+  });
 }
 
 themeToggleEl.addEventListener("click", async () => {
@@ -142,59 +231,24 @@ themeToggleEl.addEventListener("click", async () => {
 
   const current = document.documentElement.getAttribute("data-theme") || "dark";
   const nextTheme = current === "dark" ? "light" : "dark";
-  const goingDark = nextTheme === "dark";
 
   themeToggleEl.classList.add("is-toggling");
   setTimeout(() => themeToggleEl.classList.remove("is-toggling"), 450);
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (typeof document.startViewTransition !== "function" || reducedMotion) {
+  if (reducedMotion) {
     setTheme(nextTheme);
     return;
   }
 
   themeBusy = true;
-  const root = document.documentElement;
-  const vw = root.clientWidth || window.innerWidth;
-  const vh = root.clientHeight || window.innerHeight;
-  const directionClass = goingDark ? "vt-to-dark" : "vt-to-light";
+  const rect = themeToggleEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
 
-  root.classList.add("vt-active", directionClass);
-
-  let anim = null;
   try {
-    const transition = document.startViewTransition(() => {
-      setTheme(nextTheme);
-    });
-
-    await transition.ready;
-
-    const clipPathFrames = createCurtainFrames(vw, vh, goingDark);
-    const pseudoElement = goingDark
-      ? "::view-transition-old(root)"
-      : "::view-transition-new(root)";
-
-    anim = root.animate(
-      { clipPath: clipPathFrames },
-      {
-        duration: 900,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        fill: "forwards",
-        pseudoElement
-      }
-    );
-
-    await anim.finished;
-    await transition.finished;
-  } catch (err) {
-    setTheme(nextTheme);
+    await runPixelSandTransition(nextTheme, cx, cy);
   } finally {
-    if (anim) {
-      try {
-        anim.cancel();
-      } catch {}
-    }
-    root.classList.remove("vt-active", "vt-to-light", "vt-to-dark");
     themeBusy = false;
   }
 });
