@@ -124,15 +124,15 @@ body {
 }
 
 .theme-toggle:active {
-  transform: scale(0.92);
+  transform: scale(0.9);
 }
 
 .theme-toggle svg {
-  transition: transform 0.45s var(--ease);
+  transition: transform 0.5s var(--ease);
 }
 
-.theme-toggle.spinning svg {
-  transform: rotate(180deg) scale(0.88);
+.theme-toggle.is-toggling svg {
+  transform: rotate(180deg) scale(0.85);
 }
 
 [data-theme="dark"] .icon-sun {
@@ -882,34 +882,35 @@ input.input-error {
   transform: translate(-50%, 0) scale(1);
 }
 
-/* Distorted circle theme transition */
+/* Rebuilt View Transition: Curved Diagonal Curtain */
+::view-transition-group(root) {
+  animation-duration: 0s;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-::view-transition-old(root) {
+html.vt-to-light::view-transition-old(root) {
   z-index: 1;
 }
-
-::view-transition-new(root) {
+html.vt-to-light::view-transition-new(root) {
   z-index: 9999;
 }
 
-/* Reverse stacking when switching Light -> Dark */
-html.theme-reverse::view-transition-old(root) {
+html.vt-to-dark::view-transition-old(root) {
   z-index: 9999;
 }
-
-html.theme-reverse::view-transition-new(root) {
+html.vt-to-dark::view-transition-new(root) {
   z-index: 1;
 }
 
-html.theme-transitioning,
-html.theme-transitioning *,
-html.theme-transitioning *::before,
-html.theme-transitioning *::after {
+html.vt-active,
+html.vt-active *,
+html.vt-active *::before,
+html.vt-active *::after {
   transition: none !important;
 }
 

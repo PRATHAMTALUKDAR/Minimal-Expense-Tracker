@@ -18,7 +18,7 @@ let lastSnapshot = "";
 let pollTimer = null;
 let previousTotal = null;
 let toastTimer = null;
-let isThemeAnimating = false;
+let themeBusy = false;
 
 const syncStatusEl = document.getElementById("syncStatus");
 const themeToggleEl = document.getElementById("themeToggle");
@@ -84,123 +84,118 @@ function getExpenseDateKey(item) {
   return "";
 }
 
-/* Theme Toggle with Bidirectional Distorted Circle Animation (1500ms, mobile-optimized) */
-function applyTheme(theme) {
-  const safeTheme = theme === "light" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", safeTheme);
+/* =========================================================
+   Rebuilt Theme Changer: Curved Diagonal Curtain Sweep
+   ========================================================= */
+function setTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
   try {
-    localStorage.setItem(THEME_KEY, safeTheme);
+    localStorage.setItem(THEME_KEY, next);
   } catch {}
 }
 
 (function initTheme() {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    applyTheme(saved || "dark");
+    setTheme(localStorage.getItem(THEME_KEY) || "dark");
   } catch {
-    applyTheme("dark");
+    setTheme("dark");
   }
 })();
 
-function buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile, distortionScale = 1) {
-  const POINTS = isMobile ? 28 : 44;
-  const STEPS = isMobile ? 12 : 16;
-  const keyframes = [];
+function createCurtainFrames(vw, vh, reverse = false) {
+  const STEPS = 14;
+  const ARC_POINTS = 10;
+  const frames = [];
 
   for (let s = 0; s <= STEPS; s++) {
-    const t = s / STEPS;
-    const baseR = t * maxRadius * 1.32;
-    const phase = t * Math.PI * 1.6;
-    const wobble = s === 0 ? 0 : (1 - t * 0.35) * distortionScale;
-    const coords = [];
+    const progress = s / STEPS;
+    // Sweep diagonal parameter from -0.25 (off top-right) to 2.35 (past bottom-left)
+    const d = -0.25 + progress * 2.6;
+    const bulge = Math.sin(progress * Math.PI) * 0.14;
 
-    for (let i = 0; i < POINTS; i++) {
-      const angle = (i / POINTS) * Math.PI * 2;
-      const distortion =
-        1 +
-        wobble *
-          (0.13 * Math.sin(3 * angle + phase) +
-            0.07 * Math.cos(5 * angle - phase * 1.25) +
-            0.035 * Math.sin(7 * angle + phase * 0.7));
-      const r = baseR * distortion;
-      const x = (cx + Math.cos(angle) * r).toFixed(1);
-      const y = (cy + Math.sin(angle) * r).toFixed(1);
-      coords.push(`${x}px ${y}px`);
+    // Leading diagonal line spans from top/right edge to bottom/left edge
+    const startX = vw * (1 - d * 0.55);
+    const startY = -vh * 0.15;
+    const endX = vw * (1.25 - d * 1.15);
+    const endY = vh * 1.15;
+
+    const pts = [`${(vw + 40).toFixed(1)}px ${(-40).toFixed(1)}px`];
+
+    for (let i = 0; i <= ARC_POINTS; i++) {
+      const u = i / ARC_POINTS;
+      const curveOffset = Math.sin(u * Math.PI) * bulge * vw;
+      const x = startX + (endX - startX) * u - curveOffset;
+      const y = startY + (endY - startY) * u;
+      pts.push(`${x.toFixed(1)}px ${y.toFixed(1)}px`);
     }
 
-    keyframes.push(`polygon(${coords.join(", ")})`);
+    pts.push(`${(vw + 40).toFixed(1)}px ${(vh + 40).toFixed(1)}px`);
+    frames.push(`polygon(${pts.join(", ")})`);
   }
 
-  return keyframes;
+  return reverse ? frames.reverse() : frames;
 }
 
 themeToggleEl.addEventListener("click", async () => {
-  if (isThemeAnimating) return;
+  if (themeBusy) return;
 
   const current = document.documentElement.getAttribute("data-theme") || "dark";
   const nextTheme = current === "dark" ? "light" : "dark";
-  const isReversing = current === "light" && nextTheme === "dark";
+  const goingDark = nextTheme === "dark";
 
-  themeToggleEl.classList.add("spinning");
-  setTimeout(() => themeToggleEl.classList.remove("spinning"), 420);
+  themeToggleEl.classList.add("is-toggling");
+  setTimeout(() => themeToggleEl.classList.remove("is-toggling"), 450);
 
-  const prefersReducedMotion = window.matchMedia(
-    "(prefers-reduced-motion: reduce)"
-  ).matches;
-
-  if (!document.startViewTransition || prefersReducedMotion) {
-    applyTheme(nextTheme);
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (typeof document.startViewTransition !== "function" || reducedMotion) {
+    setTheme(nextTheme);
     return;
   }
 
-  isThemeAnimating = true;
-  const rect = themeToggleEl.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const vw = document.documentElement.clientWidth || window.innerWidth;
-  const vh = document.documentElement.clientHeight || window.innerHeight;
-  const isMobile = vw <= 680;
-  const maxRadius = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
+  themeBusy = true;
+  const root = document.documentElement;
+  const vw = root.clientWidth || window.innerWidth;
+  const vh = root.clientHeight || window.innerHeight;
+  const directionClass = goingDark ? "vt-to-dark" : "vt-to-light";
 
-  document.documentElement.classList.add("theme-transitioning");
-  if (isReversing) {
-    document.documentElement.classList.add("theme-reverse");
-  }
+  root.classList.add("vt-active", directionClass);
 
-  const transition = document.startViewTransition(() => {
-    applyTheme(nextTheme);
-  });
-
+  let anim = null;
   try {
+    const transition = document.startViewTransition(() => {
+      setTheme(nextTheme);
+    });
+
     await transition.ready;
 
-    const distortionScale = isReversing ? 0.35 : 1;
-    const frames = buildDistortedCircleKeyframes(
-      cx,
-      cy,
-      maxRadius,
-      isMobile,
-      distortionScale
-    );
-    const clipPathFrames = isReversing ? frames.reverse() : frames;
-    const targetPseudo = isReversing
+    const clipPathFrames = createCurtainFrames(vw, vh, goingDark);
+    const pseudoElement = goingDark
       ? "::view-transition-old(root)"
       : "::view-transition-new(root)";
 
-    document.documentElement.animate(
+    anim = root.animate(
       { clipPath: clipPathFrames },
       {
-        duration: 1500,
+        duration: 900,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        fill: "both",
-        pseudoElement: targetPseudo
+        fill: "forwards",
+        pseudoElement
       }
     );
 
+    await anim.finished;
     await transition.finished;
+  } catch (err) {
+    setTheme(nextTheme);
   } finally {
-    document.documentElement.classList.remove("theme-transitioning", "theme-reverse");
-    isThemeAnimating = false;
+    if (anim) {
+      try {
+        anim.cancel();
+      } catch {}
+    }
+    root.classList.remove("vt-active", "vt-to-light", "vt-to-dark");
+    themeBusy = false;
   }
 });
 
