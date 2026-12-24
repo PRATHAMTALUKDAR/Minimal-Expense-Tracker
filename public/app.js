@@ -103,43 +103,38 @@ function setTheme(theme) {
   }
 })();
 
-function buildSmoothDistortedFrames(cx, cy, maxR, isMobile, reverse = false) {
-  const POINTS = isMobile ? 32 : 48;
-  const STEPS = 18;
+function buildBlobFrames(cx, cy, maxR) {
+  const POINTS = 90;
+  const STEPS = 48;
+  const AMP = 0.14; // wobble strength
+  const endR = maxR / (1 - AMP * 0.35); // always covers the far corner
   const frames = [];
 
   for (let s = 0; s <= STEPS; s++) {
     const t = s / STEPS;
-    const baseR = t * maxR * 1.15;
-    const phase = t * Math.PI * 1.25;
-    const wobble = Math.sin(t * Math.PI);
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const wobble = AMP * (1 - t * t * 0.8) * (s === STEPS ? 0 : 1);
     const coords = [];
 
     for (let i = 0; i < POINTS; i++) {
-      const angle = (i / POINTS) * Math.PI * 2;
-      const distortion =
-        1 +
-        wobble *
-          (0.065 * Math.sin(3 * angle + phase) +
-            0.03 * Math.cos(5 * angle - phase * 1.1));
-      const r = baseR * distortion;
-      const x = (cx + Math.cos(angle) * r).toFixed(1);
-      const y = (cy + Math.sin(angle) * r).toFixed(1);
-      coords.push(`${x}px ${y}px`);
+      const a = (i / POINTS) * Math.PI * 2;
+      const wave =
+        0.55 * Math.sin(3 * a + t * 5) +
+        0.3 * Math.sin(5 * a - t * 7) +
+        0.15 * Math.sin(2 * a + t * 3);
+      const r = eased * endR * (1 + wobble * wave);
+      coords.push(`${(cx + Math.cos(a) * r).toFixed(1)}px ${(cy + Math.sin(a) * r).toFixed(1)}px`);
     }
-
     frames.push(`polygon(${coords.join(", ")})`);
   }
-
-  return reverse ? frames.reverse() : frames;
+  return frames;
 }
 
 themeToggleEl.addEventListener("click", async () => {
   if (themeBusy) return;
 
-  const current = document.documentElement.getAttribute("data-theme") || "dark";
-  const nextTheme = current === "dark" ? "light" : "dark";
-  const goingDark = nextTheme === "dark";
+  const root = document.documentElement;
+  const nextTheme = root.getAttribute("data-theme") === "light" ? "dark" : "light";
 
   themeToggleEl.classList.add("is-toggling");
   setTimeout(() => themeToggleEl.classList.remove("is-toggling"), 450);
@@ -151,53 +146,36 @@ themeToggleEl.addEventListener("click", async () => {
   }
 
   themeBusy = true;
-  const root = document.documentElement;
   const rect = themeToggleEl.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
-  const vw = root.clientWidth || window.innerWidth;
-  const vh = root.clientHeight || window.innerHeight;
-  const isMobile = vw <= 680;
-  const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
-
-  const directionClass = goingDark ? "vt-to-dark" : "vt-to-light";
-  root.classList.add("vt-active", directionClass);
-
+  const maxR = Math.hypot(
+    Math.max(cx, window.innerWidth - cx),
+    Math.max(cy, window.innerHeight - cy)
+  );
+  root.classList.add("vt-active");
   let anim = null;
 
   try {
-    const transition = document.startViewTransition(() => {
-      setTheme(nextTheme);
-    });
-
+    const transition = document.startViewTransition(() => setTheme(nextTheme));
     await transition.ready;
 
-    const clipPathFrames = buildSmoothDistortedFrames(cx, cy, maxR, isMobile, goingDark);
-    const pseudoElement = goingDark
-      ? "::view-transition-old(root)"
-      : "::view-transition-new(root)";
-
+    // Same motion in both directions: the new theme grows out of the button
     anim = root.animate(
-      { clipPath: clipPathFrames },
+      { clipPath: buildBlobFrames(cx, cy, maxR) },
       {
-        duration: 850,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        fill: "forwards",
-        pseudoElement
+        duration: 900,
+        easing: "linear", // easing is built into the frames
+        fill: "both",
+        pseudoElement: "::view-transition-new(root)"
       }
     );
-
-    await anim.finished;
     await transition.finished;
   } catch (err) {
     setTheme(nextTheme);
   } finally {
-    if (anim) {
-      try {
-        anim.cancel();
-      } catch {}
-    }
-    root.classList.remove("vt-active", "vt-to-light", "vt-to-dark");
+    anim?.cancel();
+    root.classList.remove("vt-active");
     themeBusy = false;
   }
 });
