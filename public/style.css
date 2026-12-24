@@ -123,6 +123,14 @@ body {
   transform: scale(0.92);
 }
 
+.theme-toggle svg {
+  transition: transform 0.45s var(--ease);
+}
+
+.theme-toggle.spinning svg {
+  transform: rotate(180deg) scale(0.88);
+}
+
 [data-theme="dark"] .icon-sun {
   display: block;
 }
@@ -835,6 +843,28 @@ input:focus {
   background: var(--surface);
   border: 1px dashed var(--border-hover);
   border-radius: 18px;
+}
+
+/* Distorted circle theme transition */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition: none !important;
 }
 
 @keyframes fadeUp {

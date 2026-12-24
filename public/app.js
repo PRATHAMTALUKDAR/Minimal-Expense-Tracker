@@ -43,7 +43,7 @@ const addBtnEl = document.getElementById("addBtn");
 const filterBarEl = document.getElementById("filterBar");
 const expenseListEl = document.getElementById("expenseList");
 
-/* Theme Toggle */
+/* Theme Toggle with Distorted Circle Ripple */
 function applyTheme(theme) {
   const safeTheme = theme === "light" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", safeTheme);
@@ -61,9 +61,86 @@ function applyTheme(theme) {
   }
 })();
 
-themeToggleEl.addEventListener("click", () => {
+function buildDistortedCircleKeyframes(cx, cy, maxRadius) {
+  const POINTS = 48;
+  const STEPS = 10;
+  const keyframes = [];
+
+  for (let s = 0; s <= STEPS; s++) {
+    const t = s / STEPS;
+    const baseR = t * maxRadius * 1.35;
+    const phase = t * Math.PI * 1.5;
+    const wobble = s === 0 ? 0 : 1 - t * 0.35;
+    const coords = [];
+
+    for (let i = 0; i < POINTS; i++) {
+      const angle = (i / POINTS) * Math.PI * 2;
+      const distortion =
+        1 +
+        wobble *
+          (0.14 * Math.sin(3 * angle + phase) +
+            0.08 * Math.cos(5 * angle - phase * 1.3) +
+            0.04 * Math.sin(7 * angle + phase * 0.7));
+      const r = baseR * distortion;
+      const x = (cx + Math.cos(angle) * r).toFixed(1);
+      const y = (cy + Math.sin(angle) * r).toFixed(1);
+      coords.push(`${x}px ${y}px`);
+    }
+
+    keyframes.push(`polygon(${coords.join(", ")})`);
+  }
+
+  return keyframes;
+}
+
+themeToggleEl.addEventListener("click", async () => {
   const current = document.documentElement.getAttribute("data-theme") || "dark";
-  applyTheme(current === "dark" ? "light" : "dark");
+  const nextTheme = current === "dark" ? "light" : "dark";
+
+  themeToggleEl.classList.add("spinning");
+  setTimeout(() => themeToggleEl.classList.remove("spinning"), 420);
+
+  const prefersReducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  ).matches;
+
+  if (!document.startViewTransition || prefersReducedMotion) {
+    applyTheme(nextTheme);
+    return;
+  }
+
+  const rect = themeToggleEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const maxRadius = Math.hypot(
+    Math.max(cx, window.innerWidth - cx),
+    Math.max(cy, window.innerHeight - cy)
+  );
+
+  document.documentElement.classList.add("theme-transitioning");
+
+  const transition = document.startViewTransition(() => {
+    applyTheme(nextTheme);
+  });
+
+  try {
+    await transition.ready;
+
+    const clipPathFrames = buildDistortedCircleKeyframes(cx, cy, maxRadius);
+
+    document.documentElement.animate(
+      { clipPath: clipPathFrames },
+      {
+        duration: 720,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        pseudoElement: "::view-transition-new(root)"
+      }
+    );
+
+    await transition.finished;
+  } finally {
+    document.documentElement.classList.remove("theme-transitioning");
+  }
 });
 
 /* Local Storage Helpers (fallback when /api/expenses is unavailable) */
@@ -421,7 +498,6 @@ expenseFormEl.addEventListener("submit", async (e) => {
     setCategoryValue("Food");
     await fetchExpenses(true);
   } catch (err) {
-    // Fallback: save locally so manual adding still works offline/without backend
     apiAvailable = false;
     const newItem = {
       id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
