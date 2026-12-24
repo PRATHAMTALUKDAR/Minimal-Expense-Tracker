@@ -131,7 +131,7 @@ themeToggleEl.addEventListener("click", async () => {
     document.documentElement.animate(
       { clipPath: clipPathFrames },
       {
-        duration: 720,
+        duration: 980,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         pseudoElement: "::view-transition-new(root)"
       }

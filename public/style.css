@@ -30,7 +30,7 @@
 }
 
 [data-theme="light"] {
-  --bg: #f6f6f7;
+  --bg: #c3c3c3;
   --surface: rgba(255, 255, 255, 0.92);
   --surface-solid: #ffffff;
   --surface-elevated: #ffffff;
