@@ -22,12 +22,10 @@
           aria-label="Switch theme"
           title="Switch theme"
         >
-          <!-- Sun icon (shown in dark mode) -->
           <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
           </svg>
-          <!-- Moon icon (shown in light mode) -->
           <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
@@ -93,11 +91,10 @@
     </section>
 
     <section class="card composer reveal" style="--delay: 260ms;">
-      <form id="expenseForm" autocomplete="off">
-        <input type="text" id="titleInput" placeholder="Expense title" required />
-        <input type="number" id="amountInput" placeholder="Amount" step="0.01" min="0.01" inputmode="decimal" required />
+      <form id="expenseForm" autocomplete="off" novalidate>
+        <input type="text" id="titleInput" placeholder="Expense title" />
+        <input type="number" id="amountInput" placeholder="Amount" step="0.01" min="0.01" inputmode="decimal" />
 
-        <!-- Custom Animated Category Dropdown -->
         <div class="custom-select" id="categorySelect">
           <input type="hidden" id="categoryInput" value="Food" />
           <button
@@ -161,6 +158,8 @@
 
     <section class="list reveal" id="expenseList" style="--delay: 340ms;"></section>
   </main>
+
+  <div class="toast-pill" id="toastPill" role="alert" aria-live="assertive"></div>
 
   <script src="app.js"></script>
 </body>

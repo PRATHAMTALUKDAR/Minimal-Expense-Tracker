@@ -17,10 +17,12 @@ let activeCategory = "All";
 let lastSnapshot = "";
 let pollTimer = null;
 let previousTotal = null;
-let apiAvailable = true;
+let toastTimer = null;
+let isThemeAnimating = false;
 
 const syncStatusEl = document.getElementById("syncStatus");
 const themeToggleEl = document.getElementById("themeToggle");
+const toastPillEl = document.getElementById("toastPill");
 const totalLabelEl = document.getElementById("totalLabel");
 const totalAmountEl = document.getElementById("totalAmount");
 const txCountEl = document.getElementById("txCount");
@@ -43,7 +45,46 @@ const addBtnEl = document.getElementById("addBtn");
 const filterBarEl = document.getElementById("filterBar");
 const expenseListEl = document.getElementById("expenseList");
 
-/* Theme Toggle with Distorted Circle Ripple */
+/* Bottom Pill Toast */
+function showToast(message) {
+  if (!toastPillEl) return;
+  toastPillEl.textContent = message;
+  toastPillEl.classList.add("show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastPillEl.classList.remove("show");
+  }, 3000);
+}
+
+/* Local Date Helpers (fixes timezone mismatch on 7-day bar chart) */
+function toLocalDateKey(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getExpenseDateKey(item) {
+  const raw = String(item?.date || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return raw;
+  }
+  if (raw) {
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      return toLocalDateKey(parsed);
+    }
+  }
+  if (item?.createdAt) {
+    const parsed = new Date(Number(item.createdAt));
+    if (!Number.isNaN(parsed.getTime())) {
+      return toLocalDateKey(parsed);
+    }
+  }
+  return "";
+}
+
+/* Theme Toggle with Bidirectional Distorted Circle Animation (1500ms, mobile-optimized) */
 function applyTheme(theme) {
   const safeTheme = theme === "light" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", safeTheme);
@@ -61,15 +102,15 @@ function applyTheme(theme) {
   }
 })();
 
-function buildDistortedCircleKeyframes(cx, cy, maxRadius) {
-  const POINTS = 48;
-  const STEPS = 10;
+function buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile) {
+  const POINTS = isMobile ? 28 : 44;
+  const STEPS = isMobile ? 12 : 16;
   const keyframes = [];
 
   for (let s = 0; s <= STEPS; s++) {
     const t = s / STEPS;
-    const baseR = t * maxRadius * 1.35;
-    const phase = t * Math.PI * 1.5;
+    const baseR = t * maxRadius * 1.32;
+    const phase = t * Math.PI * 1.6;
     const wobble = s === 0 ? 0 : 1 - t * 0.35;
     const coords = [];
 
@@ -78,9 +119,9 @@ function buildDistortedCircleKeyframes(cx, cy, maxRadius) {
       const distortion =
         1 +
         wobble *
-          (0.14 * Math.sin(3 * angle + phase) +
-            0.08 * Math.cos(5 * angle - phase * 1.3) +
-            0.04 * Math.sin(7 * angle + phase * 0.7));
+          (0.13 * Math.sin(3 * angle + phase) +
+            0.07 * Math.cos(5 * angle - phase * 1.25) +
+            0.035 * Math.sin(7 * angle + phase * 0.7));
       const r = baseR * distortion;
       const x = (cx + Math.cos(angle) * r).toFixed(1);
       const y = (cy + Math.sin(angle) * r).toFixed(1);
@@ -94,8 +135,11 @@ function buildDistortedCircleKeyframes(cx, cy, maxRadius) {
 }
 
 themeToggleEl.addEventListener("click", async () => {
+  if (isThemeAnimating) return;
+
   const current = document.documentElement.getAttribute("data-theme") || "dark";
   const nextTheme = current === "dark" ? "light" : "dark";
+  const isReversing = current === "light" && nextTheme === "dark";
 
   themeToggleEl.classList.add("spinning");
   setTimeout(() => themeToggleEl.classList.remove("spinning"), 420);
@@ -109,15 +153,19 @@ themeToggleEl.addEventListener("click", async () => {
     return;
   }
 
+  isThemeAnimating = true;
   const rect = themeToggleEl.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
-  const maxRadius = Math.hypot(
-    Math.max(cx, window.innerWidth - cx),
-    Math.max(cy, window.innerHeight - cy)
-  );
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const vh = document.documentElement.clientHeight || window.innerHeight;
+  const isMobile = vw <= 680;
+  const maxRadius = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
 
   document.documentElement.classList.add("theme-transitioning");
+  if (isReversing) {
+    document.documentElement.classList.add("theme-reverse");
+  }
 
   const transition = document.startViewTransition(() => {
     applyTheme(nextTheme);
@@ -126,24 +174,29 @@ themeToggleEl.addEventListener("click", async () => {
   try {
     await transition.ready;
 
-    const clipPathFrames = buildDistortedCircleKeyframes(cx, cy, maxRadius);
+    const frames = buildDistortedCircleKeyframes(cx, cy, maxRadius, isMobile);
+    const clipPathFrames = isReversing ? frames.reverse() : frames;
+    const targetPseudo = isReversing
+      ? "::view-transition-old(root)"
+      : "::view-transition-new(root)";
 
     document.documentElement.animate(
       { clipPath: clipPathFrames },
       {
         duration: 1500,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        pseudoElement: "::view-transition-new(root)"
+        pseudoElement: targetPseudo
       }
     );
 
     await transition.finished;
   } finally {
-    document.documentElement.classList.remove("theme-transitioning");
+    document.documentElement.classList.remove("theme-transitioning", "theme-reverse");
+    isThemeAnimating = false;
   }
 });
 
-/* Local Storage Helpers (fallback when /api/expenses is unavailable) */
+/* Local Storage Helpers */
 function loadLocalExpenses() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -357,7 +410,7 @@ function renderDailyChart(expenses) {
   for (let i = 6; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
+    const key = toLocalDateKey(d);
     const label = d.toLocaleDateString("en-IN", { weekday: "short" });
     days.push({ key, label, total: 0 });
   }
@@ -366,7 +419,7 @@ function renderDailyChart(expenses) {
   let weekSum = 0;
 
   for (const item of expenses) {
-    const dateKey = String(item.date || "").slice(0, 10);
+    const dateKey = getExpenseDateKey(item);
     if (dayMap.has(dateKey)) {
       const amt = Number(item.amount || 0);
       dayMap.get(dateKey).total += amt;
@@ -407,7 +460,7 @@ function renderList(expenses) {
   }
 
   const sorted = [...expenses].sort((a, b) => {
-    const dateDiff = String(b.date || "").localeCompare(String(a.date || ""));
+    const dateDiff = getExpenseDateKey(b).localeCompare(getExpenseDateKey(a));
     if (dateDiff !== 0) return dateDiff;
     return Number(b.createdAt || 0) - Number(a.createdAt || 0);
   });
@@ -423,7 +476,7 @@ function renderList(expenses) {
             <div class="item-icon" style="background:${color};">${abbr}</div>
             <div class="item-meta">
               <div class="item-title">${escapeHtml(item.title)}</div>
-              <div class="item-sub">${escapeHtml(item.category)} · ${escapeHtml(item.date || "")}</div>
+              <div class="item-sub">${escapeHtml(item.category)} · ${escapeHtml(getExpenseDateKey(item))}</div>
             </div>
           </div>
           <div class="item-right">
@@ -451,7 +504,6 @@ async function fetchExpenses(force = false) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const list = Array.isArray(data) ? data : [];
-    apiAvailable = true;
     saveLocalExpenses(list);
     const snapshot = JSON.stringify(list);
 
@@ -463,7 +515,6 @@ async function fetchExpenses(force = false) {
 
     setSyncState(true, "MCP Live");
   } catch (err) {
-    apiAvailable = false;
     const localList = loadLocalExpenses();
     const snapshot = JSON.stringify(localList);
     if (force || snapshot !== lastSnapshot) {
@@ -475,30 +526,54 @@ async function fetchExpenses(force = false) {
   }
 }
 
+titleInputEl.addEventListener("input", () => titleInputEl.classList.remove("input-error"));
+amountInputEl.addEventListener("input", () => amountInputEl.classList.remove("input-error"));
+
 expenseFormEl.addEventListener("submit", async (e) => {
   e.preventDefault();
   const title = titleInputEl.value.trim();
-  const amount = Number(amountInputEl.value);
+  const rawAmount = amountInputEl.value.trim();
+  const amount = Number(rawAmount);
   const category = categoryInputEl.value;
 
-  if (!title || !Number.isFinite(amount) || amount <= 0) return;
+  titleInputEl.classList.remove("input-error");
+  amountInputEl.classList.remove("input-error");
+
+  if (!title && !rawAmount) {
+    titleInputEl.classList.add("input-error");
+    amountInputEl.classList.add("input-error");
+    showToast("Please enter a title and amount");
+    return;
+  }
+
+  if (!title) {
+    titleInputEl.classList.add("input-error");
+    titleInputEl.focus();
+    showToast("Please enter an expense title");
+    return;
+  }
+
+  if (!rawAmount || !Number.isFinite(amount) || amount <= 0) {
+    amountInputEl.classList.add("input-error");
+    amountInputEl.focus();
+    showToast("Please enter a valid amount");
+    return;
+  }
 
   addBtnEl.disabled = true;
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = toLocalDateKey(new Date());
 
   try {
     const res = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, amount, category })
+      body: JSON.stringify({ title, amount, category, date: todayStr })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    apiAvailable = true;
     expenseFormEl.reset();
     setCategoryValue("Food");
     await fetchExpenses(true);
   } catch (err) {
-    apiAvailable = false;
     const newItem = {
       id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title,
