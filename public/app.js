@@ -85,7 +85,7 @@ function getExpenseDateKey(item) {
 }
 
 /* =========================================================
-   Single-Layer Theme Transition + Tiny Sand-Grain Edge
+   Smooth Single-Layer Distorted Circle Theme Transition
    ========================================================= */
 function setTheme(theme) {
   const next = theme === "light" ? "light" : "dark";
@@ -103,94 +103,35 @@ function setTheme(theme) {
   }
 })();
 
-/* Exact cubic-bezier(0.22, 1, 0.36, 1) evaluator to sync sand ring with clip-path */
-function solveCubicBezier(x, x1, y1, x2, y2) {
-  let t = x;
-  for (let i = 0; i < 6; i++) {
-    const u = 1 - t;
-    const bx = 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t;
-    const dbx = 3 * u * u * x1 + 6 * u * t * (x2 - x1) + 3 * t * t * (1 - x2);
-    if (Math.abs(dbx) < 1e-5) break;
-    t -= (bx - x) / dbx;
-    t = Math.max(0, Math.min(1, t));
-  }
-  const u = 1 - t;
-  return 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t;
-}
+function buildSmoothDistortedFrames(cx, cy, maxR, isMobile, reverse = false) {
+  const POINTS = isMobile ? 32 : 48;
+  const STEPS = 18;
+  const frames = [];
 
-function startSandEdgeCanvas(cx, cy, maxR, duration, goingDark) {
-  const vw = document.documentElement.clientWidth || window.innerWidth;
-  const vh = document.documentElement.clientHeight || window.innerHeight;
-  const isMobile = vw <= 680;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  for (let s = 0; s <= STEPS; s++) {
+    const t = s / STEPS;
+    const baseR = t * maxR * 1.15;
+    const phase = t * Math.PI * 1.25;
+    const wobble = Math.sin(t * Math.PI);
+    const coords = [];
 
-  const canvas = document.createElement("canvas");
-  canvas.className = "sand-edge-canvas";
-  canvas.width = Math.round(vw * dpr);
-  canvas.height = Math.round(vh * dpr);
-  const ctx = canvas.getContext("2d", { alpha: true });
-  ctx.scale(dpr, dpr);
-  document.body.appendChild(canvas);
-
-  // Very tiny sand grains scattered tightly along the moving circle perimeter
-  const count = isMobile ? 380 : 620;
-  const grains = new Array(count);
-  const lightTones = ["#f6f6f7", "#ffffff", "#e5e7eb", "#d1d5db"];
-  const darkTones = ["#1F1F1F", "#2b2b2b", "#383838", "#141414"];
-
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const offset = (Math.random() - 0.5) * (isMobile ? 28 : 36);
-    const size = 1.3 + Math.random() * 1.4; // tiny 1.3px - 2.7px sand grains
-    const isLightGrain = offset < 0 ? !goingDark : goingDark;
-    const tones = isLightGrain ? lightTones : darkTones;
-    const color = tones[(Math.random() * tones.length) | 0];
-    const drift = (Math.random() - 0.5) * 0.25;
-    grains[i] = { angle, offset, size, color, drift };
-  }
-
-  const startTime = performance.now();
-  let rafId = 0;
-
-  function draw(now) {
-    const rawT = Math.min((now - startTime) / duration, 1);
-    const eased = solveCubicBezier(rawT, 0.22, 1, 0.36, 1);
-    const currentR = goingDark ? (1 - eased) * maxR : eased * maxR;
-
-    ctx.clearRect(0, 0, vw, vh);
-
-    // Smooth fade-in and fade-out at start/end so grains never pop
-    let alpha = 1;
-    if (rawT < 0.08) alpha = rawT / 0.08;
-    else if (rawT > 0.85) alpha = (1 - rawT) / 0.15;
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-
-    for (let i = 0; i < count; i++) {
-      const g = grains[i];
-      const r = currentR + g.offset;
-      if (r <= 1) continue;
-      const a = g.angle + rawT * g.drift;
-      const x = cx + Math.cos(a) * r;
-      const y = cy + Math.sin(a) * r;
-      if (x < -4 || x > vw + 4 || y < -4 || y > vh + 4) continue;
-
-      ctx.fillStyle = g.color;
-      ctx.fillRect(x, y, g.size, g.size);
+    for (let i = 0; i < POINTS; i++) {
+      const angle = (i / POINTS) * Math.PI * 2;
+      const distortion =
+        1 +
+        wobble *
+          (0.065 * Math.sin(3 * angle + phase) +
+            0.03 * Math.cos(5 * angle - phase * 1.1));
+      const r = baseR * distortion;
+      const x = (cx + Math.cos(angle) * r).toFixed(1);
+      const y = (cy + Math.sin(angle) * r).toFixed(1);
+      coords.push(`${x}px ${y}px`);
     }
 
-    if (rawT < 1) {
-      rafId = requestAnimationFrame(draw);
-    } else {
-      canvas.remove();
-    }
+    frames.push(`polygon(${coords.join(", ")})`);
   }
 
-  rafId = requestAnimationFrame(draw);
-
-  return () => {
-    cancelAnimationFrame(rafId);
-    canvas.remove();
-  };
+  return reverse ? frames.reverse() : frames;
 }
 
 themeToggleEl.addEventListener("click", async () => {
@@ -216,14 +157,13 @@ themeToggleEl.addEventListener("click", async () => {
   const cy = rect.top + rect.height / 2;
   const vw = root.clientWidth || window.innerWidth;
   const vh = root.clientHeight || window.innerHeight;
-  const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 16;
-  const duration = 950;
+  const isMobile = vw <= 680;
+  const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
 
   const directionClass = goingDark ? "vt-to-dark" : "vt-to-light";
   root.classList.add("vt-active", directionClass);
 
   let anim = null;
-  let stopSand = null;
 
   try {
     const transition = document.startViewTransition(() => {
@@ -232,23 +172,15 @@ themeToggleEl.addEventListener("click", async () => {
 
     await transition.ready;
 
-    const startClip = goingDark
-      ? `circle(${maxR.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`
-      : `circle(0px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
-    const endClip = goingDark
-      ? `circle(0px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`
-      : `circle(${maxR.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
-
+    const clipPathFrames = buildSmoothDistortedFrames(cx, cy, maxR, isMobile, goingDark);
     const pseudoElement = goingDark
       ? "::view-transition-old(root)"
       : "::view-transition-new(root)";
 
-    stopSand = startSandEdgeCanvas(cx, cy, maxR, duration, goingDark);
-
     anim = root.animate(
-      { clipPath: [startClip, endClip] },
+      { clipPath: clipPathFrames },
       {
-        duration,
+        duration: 850,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "forwards",
         pseudoElement
@@ -260,7 +192,6 @@ themeToggleEl.addEventListener("click", async () => {
   } catch (err) {
     setTheme(nextTheme);
   } finally {
-    if (stopSand) stopSand();
     if (anim) {
       try {
         anim.cancel();

@@ -71,7 +71,11 @@ body {
   transition: background 0.3s var(--ease), color 0.3s var(--ease);
 }
 
-/* Single-layer View Transition + Sand Grain Edge */
+/* Single-layer View Transition */
+::view-transition-group(root) {
+  animation-duration: 0s;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -82,11 +86,11 @@ html.vt-to-light::view-transition-old(root) {
   z-index: 1;
 }
 html.vt-to-light::view-transition-new(root) {
-  z-index: 9998;
+  z-index: 9999;
 }
 
 html.vt-to-dark::view-transition-old(root) {
-  z-index: 9998;
+  z-index: 9999;
 }
 html.vt-to-dark::view-transition-new(root) {
   z-index: 1;
@@ -97,25 +101,6 @@ html.vt-active *,
 html.vt-active *::before,
 html.vt-active *::after {
   transition: none !important;
-}
-
-.sand-edge-canvas {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 2147483647;
-  pointer-events: none;
-  view-transition-name: sand-edge;
-}
-
-::view-transition-old(sand-edge),
-::view-transition-new(sand-edge) {
-  animation: none;
-}
-
-::view-transition-group(sand-edge) {
-  z-index: 9999;
 }
 
 .shell {
