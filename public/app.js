@@ -85,7 +85,7 @@ function getExpenseDateKey(item) {
 }
 
 /* =========================================================
-   Pixel-Sand Theme Transition (From & To the Theme Button)
+   Single-Layer Theme Transition + Tiny Sand-Grain Edge
    ========================================================= */
 function setTheme(theme) {
   const next = theme === "light" ? "light" : "dark";
@@ -103,127 +103,94 @@ function setTheme(theme) {
   }
 })();
 
-function runPixelSandTransition(nextTheme, cx, cy) {
-  return new Promise((resolve) => {
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    const vh = document.documentElement.clientHeight || window.innerHeight;
-    const isMobile = vw <= 680;
-    const cell = isMobile ? 7 : 5;
-    const cols = Math.ceil(vw / cell);
-    const rows = Math.ceil(vh / cell);
+/* Exact cubic-bezier(0.22, 1, 0.36, 1) evaluator to sync sand ring with clip-path */
+function solveCubicBezier(x, x1, y1, x2, y2) {
+  let t = x;
+  for (let i = 0; i < 6; i++) {
+    const u = 1 - t;
+    const bx = 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t;
+    const dbx = 3 * u * u * x1 + 6 * u * t * (x2 - x1) + 3 * t * t * (1 - x2);
+    if (Math.abs(dbx) < 1e-5) break;
+    t -= (bx - x) / dbx;
+    t = Math.max(0, Math.min(1, t));
+  }
+  const u = 1 - t;
+  return 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t;
+}
 
-    const canvas = document.createElement("canvas");
-    canvas.className = "sand-canvas";
-    canvas.width = vw;
-    canvas.height = vh;
-    const ctx = canvas.getContext("2d", { alpha: true });
-    document.body.appendChild(canvas);
+function startSandEdgeCanvas(cx, cy, maxR, duration, goingDark) {
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const vh = document.documentElement.clientHeight || window.innerHeight;
+  const isMobile = vw <= 680;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
-    const goingLight = nextTheme === "light";
+  const canvas = document.createElement("canvas");
+  canvas.className = "sand-edge-canvas";
+  canvas.width = Math.round(vw * dpr);
+  canvas.height = Math.round(vh * dpr);
+  const ctx = canvas.getContext("2d", { alpha: true });
+  ctx.scale(dpr, dpr);
+  document.body.appendChild(canvas);
 
-    // Palette of pixel-sand grains matching the destination & origin tones
-    const palette = goingLight
-      ? ["#f6f6f7", "#ffffff", "#eceef1", "#e2e5ea", "#d5d9e0"]
-      : ["#1F1F1F", "#262626", "#2c2c2c", "#343434", "#181818"];
+  // Very tiny sand grains scattered tightly along the moving circle perimeter
+  const count = isMobile ? 380 : 620;
+  const grains = new Array(count);
+  const lightTones = ["#f6f6f7", "#ffffff", "#e5e7eb", "#d1d5db"];
+  const darkTones = ["#1F1F1F", "#2b2b2b", "#383838", "#141414"];
 
-    // Precompute distance & deterministic grain jitter for every pixel cell
-    const totalCells = cols * rows;
-    const cellDist = new Float32Array(totalCells);
-    const cellJitter = new Float32Array(totalCells);
-    const cellColor = new Uint8Array(totalCells);
-    const scatterRange = isMobile ? 110 : 145;
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const offset = (Math.random() - 0.5) * (isMobile ? 28 : 36);
+    const size = 1.3 + Math.random() * 1.4; // tiny 1.3px - 2.7px sand grains
+    const isLightGrain = offset < 0 ? !goingDark : goingDark;
+    const tones = isLightGrain ? lightTones : darkTones;
+    const color = tones[(Math.random() * tones.length) | 0];
+    const drift = (Math.random() - 0.5) * 0.25;
+    grains[i] = { angle, offset, size, color, drift };
+  }
 
-    for (let r = 0; r < rows; r++) {
-      const py = r * cell + cell * 0.5;
-      const dy = py - cy;
-      for (let c = 0; c < cols; c++) {
-        const idx = r * cols + c;
-        const px = c * cell + cell * 0.5;
-        const dx = px - cx;
-        cellDist[idx] = Math.hypot(dx, dy);
+  const startTime = performance.now();
+  let rafId = 0;
 
-        // Fast deterministic hash for organic sand-grain distribution
-        const h = Math.sin(c * 127.1 + r * 311.7) * 43758.5453123;
-        const rand = h - Math.floor(h);
-        cellJitter[idx] = (rand - 0.5) * 2 * scatterRange;
-        cellColor[idx] = Math.floor(rand * palette.length) % palette.length;
-      }
+  function draw(now) {
+    const rawT = Math.min((now - startTime) / duration, 1);
+    const eased = solveCubicBezier(rawT, 0.22, 1, 0.36, 1);
+    const currentR = goingDark ? (1 - eased) * maxR : eased * maxR;
+
+    ctx.clearRect(0, 0, vw, vh);
+
+    // Smooth fade-in and fade-out at start/end so grains never pop
+    let alpha = 1;
+    if (rawT < 0.08) alpha = rawT / 0.08;
+    else if (rawT > 0.85) alpha = (1 - rawT) / 0.15;
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+    for (let i = 0; i < count; i++) {
+      const g = grains[i];
+      const r = currentR + g.offset;
+      if (r <= 1) continue;
+      const a = g.angle + rawT * g.drift;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (x < -4 || x > vw + 4 || y < -4 || y > vh + 4) continue;
+
+      ctx.fillStyle = g.color;
+      ctx.fillRect(x, y, g.size, g.size);
     }
 
-    const duration = 1150;
-    const waveWidth = maxR * 0.42 + scatterRange;
-    const totalTravel = maxR + waveWidth + scatterRange * 2;
-    const startTime = performance.now();
-    let themeSwapped = false;
-
-    function easeInOutCubic(t) {
-      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    if (rawT < 1) {
+      rafId = requestAnimationFrame(draw);
+    } else {
+      canvas.remove();
     }
+  }
 
-    function frame(now) {
-      const elapsed = now - startTime;
-      const rawT = Math.min(elapsed / duration, 1);
-      const t = easeInOutCubic(rawT);
+  rafId = requestAnimationFrame(draw);
 
-      // Flip the underlying DOM theme right when the sand wave blankets the viewport
-      if (!themeSwapped && rawT >= 0.48) {
-        themeSwapped = true;
-        document.documentElement.classList.add("theme-instant");
-        setTheme(nextTheme);
-        requestAnimationFrame(() => {
-          document.documentElement.classList.remove("theme-instant");
-        });
-      }
-
-      ctx.clearRect(0, 0, vw, vh);
-
-      // Going Light: wave expands FROM button (0 -> maxR)
-      // Going Dark: wave retracts TO button (maxR -> 0)
-      let frontR, backR;
-      if (goingLight) {
-        frontR = t * totalTravel - scatterRange;
-        backR = frontR - waveWidth;
-      } else {
-        const invT = 1 - t;
-        frontR = invT * totalTravel - scatterRange;
-        backR = frontR - waveWidth;
-      }
-
-      const minBound = Math.max(0, backR - scatterRange);
-      const maxBound = frontR + scatterRange;
-
-      // Batch draw by color for maximum mobile frame rate
-      for (let colorIdx = 0; colorIdx < palette.length; colorIdx++) {
-        ctx.fillStyle = palette[colorIdx];
-        for (let r = 0; r < rows; r++) {
-          const rowOffset = r * cols;
-          const py = r * cell;
-          for (let c = 0; c < cols; c++) {
-            const idx = rowOffset + c;
-            if (cellColor[idx] !== colorIdx) continue;
-
-            const d = cellDist[idx];
-            if (d < minBound || d > maxBound) continue;
-
-            const effectiveD = d + cellJitter[idx];
-            if (effectiveD >= backR && effectiveD <= frontR) {
-              ctx.fillRect(c * cell, py, cell, cell);
-            }
-          }
-        }
-      }
-
-      if (rawT < 1) {
-        requestAnimationFrame(frame);
-      } else {
-        canvas.remove();
-        resolve();
-      }
-    }
-
-    requestAnimationFrame(frame);
-  });
+  return () => {
+    cancelAnimationFrame(rafId);
+    canvas.remove();
+  };
 }
 
 themeToggleEl.addEventListener("click", async () => {
@@ -231,24 +198,75 @@ themeToggleEl.addEventListener("click", async () => {
 
   const current = document.documentElement.getAttribute("data-theme") || "dark";
   const nextTheme = current === "dark" ? "light" : "dark";
+  const goingDark = nextTheme === "dark";
 
   themeToggleEl.classList.add("is-toggling");
   setTimeout(() => themeToggleEl.classList.remove("is-toggling"), 450);
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reducedMotion) {
+  if (typeof document.startViewTransition !== "function" || reducedMotion) {
     setTheme(nextTheme);
     return;
   }
 
   themeBusy = true;
+  const root = document.documentElement;
   const rect = themeToggleEl.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
+  const vw = root.clientWidth || window.innerWidth;
+  const vh = root.clientHeight || window.innerHeight;
+  const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 16;
+  const duration = 950;
+
+  const directionClass = goingDark ? "vt-to-dark" : "vt-to-light";
+  root.classList.add("vt-active", directionClass);
+
+  let anim = null;
+  let stopSand = null;
 
   try {
-    await runPixelSandTransition(nextTheme, cx, cy);
+    const transition = document.startViewTransition(() => {
+      setTheme(nextTheme);
+    });
+
+    await transition.ready;
+
+    const startClip = goingDark
+      ? `circle(${maxR.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`
+      : `circle(0px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
+    const endClip = goingDark
+      ? `circle(0px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`
+      : `circle(${maxR.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`;
+
+    const pseudoElement = goingDark
+      ? "::view-transition-old(root)"
+      : "::view-transition-new(root)";
+
+    stopSand = startSandEdgeCanvas(cx, cy, maxR, duration, goingDark);
+
+    anim = root.animate(
+      { clipPath: [startClip, endClip] },
+      {
+        duration,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "forwards",
+        pseudoElement
+      }
+    );
+
+    await anim.finished;
+    await transition.finished;
+  } catch (err) {
+    setTheme(nextTheme);
   } finally {
+    if (stopSand) stopSand();
+    if (anim) {
+      try {
+        anim.cancel();
+      } catch {}
+    }
+    root.classList.remove("vt-active", "vt-to-light", "vt-to-dark");
     themeBusy = false;
   }
 });
